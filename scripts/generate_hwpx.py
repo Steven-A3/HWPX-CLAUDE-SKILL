@@ -1471,8 +1471,8 @@ def inject_body_date(p1_xml, date_str, department):
             rm = runs[0]
             old_t = re.search(r'<hp:t>[^<]*</hp:t>', rm.group(3))
             if old_t:
-                new_date_text = f"('{date_str}, {department})" if date_str and department else \
-                                f"('{date_str})" if date_str else f"({department})"
+                new_date_text = f"(’{date_str}, {department})" if date_str and department else \
+                                f"(’{date_str})" if date_str else f"({department})"
                 new_t = f"<hp:t>{xml_escape(new_date_text)}</hp:t>"
                 new_body = rm.group(3)[:old_t.start()] + new_t + rm.group(3)[old_t.end():]
                 return p1_xml[:rm.start()] + rm.group(1) + new_body + rm.group(4) + p1_xml[rm.end():]
@@ -1496,7 +1496,7 @@ def inject_body_date(p1_xml, date_str, department):
         rm = date_runs[0]
         old_t = re.search(r'<hp:t>[^<]*</hp:t>', rm.group(3))
         if old_t:
-            date_prefix = xml_escape("('" + date_str + ", ")
+            date_prefix = xml_escape("(’" + date_str + ", ")
             new_t = "<hp:t>" + date_prefix + "</hp:t>"
             new_body = rm.group(3)[:old_t.start()] + new_t + rm.group(3)[old_t.end():]
             replacements.append((rm.start(), rm.end(), rm.group(1) + new_body + rm.group(4)))
@@ -2297,10 +2297,10 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
 
     if date_text and department:
         dl = sm["date_line"]
-        date_full_text = f"('{date_text}, {department})"
+        date_full_text = f"(’{date_text}, {department})"
         nlines = estimate_line_count(date_full_text, dl[2])
         vp = vpt.next(dl[2], dl[5], nlines)
-        runs = (run_xml(dl[0], f"('{date_text}, ") +
+        runs = (run_xml(dl[0], f"(’{date_text}, ") +
                 run_xml(sm["date_emphasis"][0], department) +
                 run_xml(dl[0], ")"))
         paragraphs += paragraph_xml(dl[1], "0", runs,

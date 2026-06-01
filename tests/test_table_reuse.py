@@ -243,3 +243,22 @@ class TestEndToEndTable(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDateLineApostrophe(unittest.TestCase):
+    def test_date_line_uses_curly_apostrophe_no_straight(self):
+        # Korean gov reports use ’ (U+2019), matching the template title section.
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+        date_run = re.search(r'<hp:t>\(([^<]*?26\. 6\. 1[^<]*?)</hp:t>', body)
+        self.assertIsNotNone(date_run, "date line run not found")
+        self.assertIn("’", date_run.group(1))                 # curly present
+        self.assertNotIn("('", body)                          # no straight-apostrophe date prefix
