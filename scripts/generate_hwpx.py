@@ -990,7 +990,9 @@ def build_style_map_from_template(template_dir, line_spacing_band=DEFAULT_LINE_S
                     break
                 pp_id = attrs['paraPrIDRef']
                 pp_info = para_catalog.get(pp_id, {})
-                if pp_info.get('align') == 'RIGHT':
+                # Require text: skip empty RIGHT-aligned decorative/spacer
+                # paragraphs (e.g. 1pt bars) so the real "(date, dept)" line wins.
+                if pp_info.get('align') == 'RIGHT' and attrs['has_text']:
                     date_line_idx = i
                     break
 
@@ -1034,6 +1036,11 @@ def build_style_map_from_template(template_dir, line_spacing_band=DEFAULT_LINE_S
                 sm['date_emphasis'] = _make_style_tuple(
                     unique_cps[1], a['paraPrIDRef'], a['vertsize'],
                     a['textheight'], a['baseline'], a['spacing'])
+            else:
+                # Single-charPr date line: the department shares the date style
+                # rather than an unrelated default (which may be a colored
+                # emphasis charPr in some templates).
+                sm['date_emphasis'] = sm['date_line']
 
         # --- spacer_medium ---
         if spacer_medium_idx is not None:

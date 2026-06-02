@@ -262,3 +262,31 @@ class TestDateLineApostrophe(unittest.TestCase):
         self.assertIsNotNone(date_run, "date line run not found")
         self.assertIn("’", date_run.group(1))                 # curly present
         self.assertNotIn("('", body)                          # no straight-apostrophe date prefix
+
+
+class TestDateLineLegible(unittest.TestCase):
+    def test_date_line_runs_are_legible_size_and_black(self):
+        # Regression: the date line must not resolve to a 1pt decorative charPr
+        # or a colored emphasis charPr (the empty RIGHT-aligned template bar bug).
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1.(월)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+            header = zf.read("Contents/header.xml").decode("utf-8")
+        para = re.search(r'<hp:p\b(?:(?!</hp:p>).)*?26\. 6\. 1(?:(?!</hp:p>).)*?</hp:p>', body, re.DOTALL)
+        self.assertIsNotNone(para, "date paragraph not found")
+        cids = set(re.findall(r'charPrIDRef="(\d+)"', para.group(0)))
+        self.assertTrue(cids)
+        for cid in cids:
+            cm = re.search(r'<hh:charPr id="%s"([^>]*)>' % cid, header)
+            self.assertIsNotNone(cm)
+            h = int(re.search(r'height="(\d+)"', cm.group(1)).group(1))
+            color = re.search(r'textColor="([^"]*)"', cm.group(1))
+            self.assertGreaterEqual(h, 800, f"date charPr {cid} too small ({h})")
+            self.assertEqual(color.group(1), "#000000", f"date charPr {cid} not black")
