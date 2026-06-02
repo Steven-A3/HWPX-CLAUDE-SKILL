@@ -315,6 +315,12 @@ class TestTitleDateLayout(unittest.TestCase):
         date_vp = int(re.search(r'<hp:lineseg textpos="\d+" vertpos="(\d+)"', clean).group(1))
         self.assertGreaterEqual(date_vp, tb_h, "date line must sit below the title bar, not inside it")
 
+    def test_title_bar_not_treat_as_char(self):
+        body, _ = self._gen()
+        tbl = re.search(r'<hp:tbl\b.*?</hp:tbl>', body, re.DOTALL).group(0)
+        self.assertEqual(re.search(r'treatAsChar="(\d)"', tbl).group(1), "0",
+                         "title bar must be a floating object (글자처럼 취급 off)")
+
     def test_no_colored_paragraph_fill_in_title_area(self):
         body, header = self._gen()
         paras, _ = G._extract_all_top_level_paragraphs(body)

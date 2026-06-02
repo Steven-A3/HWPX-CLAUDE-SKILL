@@ -1812,7 +1812,7 @@ def title_bar_xml(title_text, sm, table_id=1975012386):
             f'pageBreak="NONE" repeatHeader="1" rowCnt="3" colCnt="1" cellSpacing="0" '
             f'borderFillIDRef="{sm["bf_table"]}" noAdjust="0">'
             f'<hp:sz width="{bar_width}" widthRelTo="ABSOLUTE" height="3323" heightRelTo="ABSOLUTE" protect="0"/>'
-            f'<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" '
+            f'<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" '
             f'holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" '
             f'vertOffset="0" horzOffset="0"/>'
             f'<hp:outMargin left="140" right="140" top="140" bottom="140"/>'
@@ -2287,12 +2287,14 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
 
     fp = sm["first_para"]
     title_bar = title_bar_xml(title, sm)
-    # The title bar is a treatAsChar table; advance the tracker by its ACTUAL
-    # height (≈3323) so the date line sits just below it with a tight gap,
-    # rather than being positioned inside the bar's vertical span.
+    # The title bar is a floating table (treatAsChar=0) with TOP_AND_BOTTOM wrap,
+    # so text flows below it. The anchor paragraph is a small empty line; the
+    # tracker still advances by the bar's real height (≈3323) so the date line is
+    # positioned just below the bar with a tight gap (not inside its span).
     tb_h = int(re.search(r'height="(\d+)"', title_bar).group(1))
     TITLE_DATE_GAP = 200
     vpt.next(tb_h, TITLE_DATE_GAP)
+    anchor_h = 100
     first_para = (
         f'<hp:p id="0" paraPrIDRef="{fp[1]}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">'
@@ -2302,7 +2304,7 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
         f'<hp:run charPrIDRef="0"><hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl></hp:run>'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">{title_bar}</hp:run>'
         f'<hp:run charPrIDRef="{fp[0]}"><hp:t/></hp:run>'
-        f'{lineseg_xml(vertpos=0, vertsize=tb_h, textheight=tb_h, baseline=int(tb_h * 0.85), spacing=TITLE_DATE_GAP)}'
+        f'{lineseg_xml(vertpos=0, vertsize=anchor_h, textheight=anchor_h, baseline=int(anchor_h * 0.85), spacing=TITLE_DATE_GAP)}'
         f'</hp:p>')
     paragraphs += first_para
 
@@ -2319,14 +2321,10 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
                                                  baseline=dl[4], spacing=dl[5],
                                                  num_lines=nlines, full_text=date_full_text))
 
-    # Spacer between the date line and the first heading. Use spacer_small:
-    # spacer_medium can resolve to a paraPr carrying a colored (e.g. yellow)
-    # paragraph fill in some templates; spacer_small is a plain empty line.
-    sp = sm["spacer_small"]
-    vp = vpt.next(sp[2], sp[5])
-    paragraphs += paragraph_xml(sp[1], "0", run_xml(sp[0]),
-                                 lineseg_xml(vertpos=vp, vertsize=sp[2], textheight=sp[3],
-                                             baseline=sp[4], spacing=sp[5]))
+    # No dedicated post-date spacer: the content loop already inserts a small
+    # spacer before the first heading, so an extra one here only adds a large
+    # gap between the title/date block and the body. (spacer_medium also risked
+    # a colored paragraph fill on some templates.)
 
     prev_type = None
     for idx, item in enumerate(content_items):
