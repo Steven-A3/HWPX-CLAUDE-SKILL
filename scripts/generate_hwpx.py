@@ -2286,9 +2286,13 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
     paragraphs = ""
 
     fp = sm["first_para"]
-    vpt.next(fp[2], fp[5])
-
     title_bar = title_bar_xml(title, sm)
+    # The title bar is a treatAsChar table; advance the tracker by its ACTUAL
+    # height (≈3323) so the date line sits just below it with a tight gap,
+    # rather than being positioned inside the bar's vertical span.
+    tb_h = int(re.search(r'height="(\d+)"', title_bar).group(1))
+    TITLE_DATE_GAP = 200
+    vpt.next(tb_h, TITLE_DATE_GAP)
     first_para = (
         f'<hp:p id="0" paraPrIDRef="{fp[1]}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">'
@@ -2298,7 +2302,7 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
         f'<hp:run charPrIDRef="0"><hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl></hp:run>'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">{title_bar}</hp:run>'
         f'<hp:run charPrIDRef="{fp[0]}"><hp:t/></hp:run>'
-        f'{lineseg_xml(vertpos=0, vertsize=fp[2], textheight=fp[3], baseline=fp[4], spacing=fp[5])}'
+        f'{lineseg_xml(vertpos=0, vertsize=tb_h, textheight=tb_h, baseline=int(tb_h * 0.85), spacing=TITLE_DATE_GAP)}'
         f'</hp:p>')
     paragraphs += first_para
 
@@ -2315,7 +2319,10 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
                                                  baseline=dl[4], spacing=dl[5],
                                                  num_lines=nlines, full_text=date_full_text))
 
-    sp = sm["spacer_medium"]
+    # Spacer between the date line and the first heading. Use spacer_small:
+    # spacer_medium can resolve to a paraPr carrying a colored (e.g. yellow)
+    # paragraph fill in some templates; spacer_small is a plain empty line.
+    sp = sm["spacer_small"]
     vp = vpt.next(sp[2], sp[5])
     paragraphs += paragraph_xml(sp[1], "0", run_xml(sp[0]),
                                  lineseg_xml(vertpos=vp, vertsize=sp[2], textheight=sp[3],

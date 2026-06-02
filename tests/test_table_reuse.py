@@ -290,3 +290,40 @@ class TestDateLineLegible(unittest.TestCase):
             color = re.search(r'textColor="([^"]*)"', cm.group(1))
             self.assertGreaterEqual(h, 800, f"date charPr {cid} too small ({h})")
             self.assertEqual(color.group(1), "#000000", f"date charPr {cid} not black")
+
+
+class TestTitleDateLayout(unittest.TestCase):
+    def _gen(self):
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1.(월)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"},
+                        {"type": "bullet", "text": "x"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "t.hwpx"); G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8") for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+            header = zf.read("Contents/header.xml").decode("utf-8")
+        return body, header
+
+    def test_date_line_below_title_bar_no_overlap(self):
+        body, _ = self._gen()
+        paras, _ = G._extract_all_top_level_paragraphs(body)
+        tb_h = int(re.search(r'<hp:sz width="\d+"[^>]*height="(\d+)"', paras[0]).group(1))
+        date_para = next(p for p in paras if "26. 6. 1" in p)
+        clean = re.sub(r'<hp:tc\b.*?</hp:tc>', '', date_para, flags=re.DOTALL)
+        date_vp = int(re.search(r'<hp:lineseg textpos="\d+" vertpos="(\d+)"', clean).group(1))
+        self.assertGreaterEqual(date_vp, tb_h, "date line must sit below the title bar, not inside it")
+
+    def test_no_colored_paragraph_fill_in_title_area(self):
+        body, header = self._gen()
+        paras, _ = G._extract_all_top_level_paragraphs(body)
+        for p in paras[:4]:
+            pp = re.search(r'paraPrIDRef="(\d+)"', p).group(1)
+            ppm = re.search(r'<hh:paraPr id="%s".*?</hh:paraPr>' % pp, header, re.DOTALL)
+            bf = re.search(r'borderFillIDRef="(\d+)"', ppm.group(0))
+            if bf:
+                bm = re.search(r'<hh:borderFill id="%s".*?</hh:borderFill>' % bf.group(1), header, re.DOTALL)
+                fc = re.search(r'faceColor="([^"]*)"', bm.group(0)) if bm else None
+                if fc:
+                    self.assertNotEqual(fc.group(1).upper(), "#FFFF00", "title-area paragraph must not have a yellow fill")
