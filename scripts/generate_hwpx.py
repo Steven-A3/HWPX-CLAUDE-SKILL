@@ -990,7 +990,9 @@ def build_style_map_from_template(template_dir, line_spacing_band=DEFAULT_LINE_S
                     break
                 pp_id = attrs['paraPrIDRef']
                 pp_info = para_catalog.get(pp_id, {})
-                if pp_info.get('align') == 'RIGHT':
+                # Require text: skip empty RIGHT-aligned decorative/spacer
+                # paragraphs (e.g. 1pt bars) so the real "(date, dept)" line wins.
+                if pp_info.get('align') == 'RIGHT' and attrs['has_text']:
                     date_line_idx = i
                     break
 
@@ -1034,6 +1036,11 @@ def build_style_map_from_template(template_dir, line_spacing_band=DEFAULT_LINE_S
                 sm['date_emphasis'] = _make_style_tuple(
                     unique_cps[1], a['paraPrIDRef'], a['vertsize'],
                     a['textheight'], a['baseline'], a['spacing'])
+            else:
+                # Single-charPr date line: the department shares the date style
+                # rather than an unrelated default (which may be a colored
+                # emphasis charPr in some templates).
+                sm['date_emphasis'] = sm['date_line']
 
         # --- spacer_medium ---
         if spacer_medium_idx is not None:
@@ -1434,6 +1441,19 @@ def inject_body_title(p0_xml, title_text):
     return p0_xml[:tbl_start] + new_tbl + p0_xml[tbl_start + len(tbl_xml):]
 
 
+def date_open_prefix(date_str):
+    """Opening text before the date string.
+
+    The curly apostrophe ’ (U+2019) is the Korean year-abbreviation mark and
+    is only correct in front of a 2-digit year (’26. 6. 1.). For a full
+    4-digit year it is wrong — ’2026 — so render the bare year instead:
+    (2026. 7. 1.(수)). Detect a leading 4-digit year and drop the mark.
+    """
+    if re.match(r'\s*\d{4}\b', date_str or ""):
+        return "("
+    return "(’"
+
+
 def inject_body_date(p1_xml, date_str, department):
     """Replace date and department in body section skeleton P1.
 
@@ -1471,8 +1491,9 @@ def inject_body_date(p1_xml, date_str, department):
             rm = runs[0]
             old_t = re.search(r'<hp:t>[^<]*</hp:t>', rm.group(3))
             if old_t:
-                new_date_text = f"('{date_str}, {department})" if date_str and department else \
-                                f"('{date_str})" if date_str else f"({department})"
+                op = date_open_prefix(date_str)
+                new_date_text = f"{op}{date_str}, {department})" if date_str and department else \
+                                f"{op}{date_str})" if date_str else f"({department})"
                 new_t = f"<hp:t>{xml_escape(new_date_text)}</hp:t>"
                 new_body = rm.group(3)[:old_t.start()] + new_t + rm.group(3)[old_t.end():]
                 return p1_xml[:rm.start()] + rm.group(1) + new_body + rm.group(4) + p1_xml[rm.end():]
@@ -1496,7 +1517,7 @@ def inject_body_date(p1_xml, date_str, department):
         rm = date_runs[0]
         old_t = re.search(r'<hp:t>[^<]*</hp:t>', rm.group(3))
         if old_t:
-            date_prefix = xml_escape("('" + date_str + ", ")
+            date_prefix = xml_escape(date_open_prefix(date_str) + date_str + ", ")
             new_t = "<hp:t>" + date_prefix + "</hp:t>"
             new_body = rm.group(3)[:old_t.start()] + new_t + rm.group(3)[old_t.end():]
             replacements.append((rm.start(), rm.end(), rm.group(1) + new_body + rm.group(4)))
@@ -1805,7 +1826,7 @@ def title_bar_xml(title_text, sm, table_id=1975012386):
             f'pageBreak="NONE" repeatHeader="1" rowCnt="3" colCnt="1" cellSpacing="0" '
             f'borderFillIDRef="{sm["bf_table"]}" noAdjust="0">'
             f'<hp:sz width="{bar_width}" widthRelTo="ABSOLUTE" height="3323" heightRelTo="ABSOLUTE" protect="0"/>'
-            f'<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" '
+            f'<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" '
             f'holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" '
             f'vertOffset="0" horzOffset="0"/>'
             f'<hp:outMargin left="140" right="140" top="140" bottom="140"/>'
@@ -2279,9 +2300,15 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
     paragraphs = ""
 
     fp = sm["first_para"]
-    vpt.next(fp[2], fp[5])
-
     title_bar = title_bar_xml(title, sm)
+    # The title bar is a floating table (treatAsChar=0) with TOP_AND_BOTTOM wrap,
+    # so text flows below it. The anchor paragraph is a small empty line; the
+    # tracker still advances by the bar's real height (≈3323) so the date line is
+    # positioned just below the bar with a tight gap (not inside its span).
+    tb_h = int(re.search(r'height="(\d+)"', title_bar).group(1))
+    TITLE_DATE_GAP = 200
+    vpt.next(tb_h, TITLE_DATE_GAP)
+    anchor_h = 100
     first_para = (
         f'<hp:p id="0" paraPrIDRef="{fp[1]}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">'
@@ -2291,16 +2318,17 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
         f'<hp:run charPrIDRef="0"><hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="-"/></hp:ctrl></hp:run>'
         f'<hp:run charPrIDRef="{sm["heading_tail"][0]}">{title_bar}</hp:run>'
         f'<hp:run charPrIDRef="{fp[0]}"><hp:t/></hp:run>'
-        f'{lineseg_xml(vertpos=0, vertsize=fp[2], textheight=fp[3], baseline=fp[4], spacing=fp[5])}'
+        f'{lineseg_xml(vertpos=0, vertsize=anchor_h, textheight=anchor_h, baseline=int(anchor_h * 0.85), spacing=TITLE_DATE_GAP)}'
         f'</hp:p>')
     paragraphs += first_para
 
     if date_text and department:
         dl = sm["date_line"]
-        date_full_text = f"('{date_text}, {department})"
+        op = date_open_prefix(date_text)
+        date_full_text = f"{op}{date_text}, {department})"
         nlines = estimate_line_count(date_full_text, dl[2])
         vp = vpt.next(dl[2], dl[5], nlines)
-        runs = (run_xml(dl[0], f"('{date_text}, ") +
+        runs = (run_xml(dl[0], f"{op}{date_text}, ") +
                 run_xml(sm["date_emphasis"][0], department) +
                 run_xml(dl[0], ")"))
         paragraphs += paragraph_xml(dl[1], "0", runs,
@@ -2308,11 +2336,10 @@ def generate_body_section_xml(section_config, sm, template_dir=None, outline_ref
                                                  baseline=dl[4], spacing=dl[5],
                                                  num_lines=nlines, full_text=date_full_text))
 
-    sp = sm["spacer_medium"]
-    vp = vpt.next(sp[2], sp[5])
-    paragraphs += paragraph_xml(sp[1], "0", run_xml(sp[0]),
-                                 lineseg_xml(vertpos=vp, vertsize=sp[2], textheight=sp[3],
-                                             baseline=sp[4], spacing=sp[5]))
+    # No dedicated post-date spacer: the content loop already inserts a small
+    # spacer before the first heading, so an extra one here only adds a large
+    # gap between the title/date block and the body. (spacer_medium also risked
+    # a colored paragraph fill on some templates.)
 
     prev_type = None
     for idx, item in enumerate(content_items):

@@ -20,8 +20,12 @@ Thumbs.db
 # Output files
 *.hwpx
 !assets/template.hwpx
+output/
 
 # Temp
 tmp/
 temp/
 .tokensave
+
+# Local Claude config
+.claude/

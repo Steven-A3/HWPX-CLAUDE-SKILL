@@ -243,3 +243,109 @@ class TestEndToEndTable(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDateLineApostrophe(unittest.TestCase):
+    def test_date_line_uses_curly_apostrophe_no_straight(self):
+        # Korean gov reports use ’ (U+2019), matching the template title section.
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+        date_run = re.search(r'<hp:t>\(([^<]*?26\. 6\. 1[^<]*?)</hp:t>', body)
+        self.assertIsNotNone(date_run, "date line run not found")
+        self.assertIn("’", date_run.group(1))                 # curly present
+        self.assertNotIn("('", body)                          # no straight-apostrophe date prefix
+
+    def test_full_year_date_has_no_apostrophe_prefix(self):
+        # The ’ mark abbreviates the year (’26). A full 4-digit year must NOT
+        # carry it — ’2026 is wrong; render the bare year: (2026. 7. 1.(수)).
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "2026. 7. 1.(수)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+        self.assertNotIn("’2026", body)                       # no abbreviation mark on full year
+        self.assertIn("(2026. 7. 1.(수)", body)               # bare full-year prefix
+
+
+class TestDateLineLegible(unittest.TestCase):
+    def test_date_line_runs_are_legible_size_and_black(self):
+        # Regression: the date line must not resolve to a 1pt decorative charPr
+        # or a colored emphasis charPr (the empty RIGHT-aligned template bar bug).
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1.(월)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+            header = zf.read("Contents/header.xml").decode("utf-8")
+        para = re.search(r'<hp:p\b(?:(?!</hp:p>).)*?26\. 6\. 1(?:(?!</hp:p>).)*?</hp:p>', body, re.DOTALL)
+        self.assertIsNotNone(para, "date paragraph not found")
+        cids = set(re.findall(r'charPrIDRef="(\d+)"', para.group(0)))
+        self.assertTrue(cids)
+        for cid in cids:
+            cm = re.search(r'<hh:charPr id="%s"([^>]*)>' % cid, header)
+            self.assertIsNotNone(cm)
+            h = int(re.search(r'height="(\d+)"', cm.group(1)).group(1))
+            color = re.search(r'textColor="([^"]*)"', cm.group(1))
+            self.assertGreaterEqual(h, 800, f"date charPr {cid} too small ({h})")
+            self.assertEqual(color.group(1), "#000000", f"date charPr {cid} not black")
+
+
+class TestTitleDateLayout(unittest.TestCase):
+    def _gen(self):
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "26. 6. 1.(월)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"},
+                        {"type": "bullet", "text": "x"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "t.hwpx"); G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8") for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+            header = zf.read("Contents/header.xml").decode("utf-8")
+        return body, header
+
+    def test_date_line_below_title_bar_no_overlap(self):
+        body, _ = self._gen()
+        paras, _ = G._extract_all_top_level_paragraphs(body)
+        tb_h = int(re.search(r'<hp:sz width="\d+"[^>]*height="(\d+)"', paras[0]).group(1))
+        date_para = next(p for p in paras if "26. 6. 1" in p)
+        clean = re.sub(r'<hp:tc\b.*?</hp:tc>', '', date_para, flags=re.DOTALL)
+        date_vp = int(re.search(r'<hp:lineseg textpos="\d+" vertpos="(\d+)"', clean).group(1))
+        self.assertGreaterEqual(date_vp, tb_h, "date line must sit below the title bar, not inside it")
+
+    def test_title_bar_not_treat_as_char(self):
+        body, _ = self._gen()
+        tbl = re.search(r'<hp:tbl\b.*?</hp:tbl>', body, re.DOTALL).group(0)
+        self.assertEqual(re.search(r'treatAsChar="(\d)"', tbl).group(1), "0",
+                         "title bar must be a floating object (글자처럼 취급 off)")
+
+    def test_no_colored_paragraph_fill_in_title_area(self):
+        body, header = self._gen()
+        paras, _ = G._extract_all_top_level_paragraphs(body)
+        for p in paras[:4]:
+            pp = re.search(r'paraPrIDRef="(\d+)"', p).group(1)
+            ppm = re.search(r'<hh:paraPr id="%s".*?</hh:paraPr>' % pp, header, re.DOTALL)
+            bf = re.search(r'borderFillIDRef="(\d+)"', ppm.group(0))
+            if bf:
+                bm = re.search(r'<hh:borderFill id="%s".*?</hh:borderFill>' % bf.group(1), header, re.DOTALL)
+                fc = re.search(r'faceColor="([^"]*)"', bm.group(0)) if bm else None
+                if fc:
+                    self.assertNotEqual(fc.group(1).upper(), "#FFFF00", "title-area paragraph must not have a yellow fill")
