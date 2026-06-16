@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [Unreleased]
+
+### Date line year notation
+
+- **No apostrophe on full years.** The curly apostrophe ’ is the year-*abbreviation*
+  mark and is only emitted for 2-digit years (`’26. 6. 1.`). A full 4-digit year now
+  renders bare — `(2026. 7. 1.(수))` instead of the incorrect `’2026` — via a shared
+  `date_open_prefix()` helper applied to all date-line injection sites.
+
 ## [0.11.0] - 2026-05-29
 
 ### Template-matched tables + 개조식 authoring rules

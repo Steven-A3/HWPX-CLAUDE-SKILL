@@ -263,6 +263,22 @@ class TestDateLineApostrophe(unittest.TestCase):
         self.assertIn("’", date_run.group(1))                 # curly present
         self.assertNotIn("('", body)                          # no straight-apostrophe date prefix
 
+    def test_full_year_date_has_no_apostrophe_prefix(self):
+        # The ’ mark abbreviates the year (’26). A full 4-digit year must NOT
+        # carry it — ’2026 is wrong; render the bare year: (2026. 7. 1.(수)).
+        config = {"include_cover": False, "sections": [{
+            "type": "body", "title_bar": "결과보고",
+            "date": "2026. 7. 1.(수)", "department": "이노베이션아카데미",
+            "content": [{"type": "heading", "text": "개 요"}]}]}
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "d.hwpx")
+        G.generate_hwpx(config, out)
+        with zipfile.ZipFile(out) as zf:
+            body = "".join(zf.read(n).decode("utf-8")
+                           for n in zf.namelist() if re.search(r'section\d+\.xml$', n))
+        self.assertNotIn("’2026", body)                       # no abbreviation mark on full year
+        self.assertIn("(2026. 7. 1.(수)", body)               # bare full-year prefix
+
 
 class TestDateLineLegible(unittest.TestCase):
     def test_date_line_runs_are_legible_size_and_black(self):
