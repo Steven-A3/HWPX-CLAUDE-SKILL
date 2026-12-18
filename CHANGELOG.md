@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Form-filling layout: layout engine + audit (from a Hancom PDF audit, 2026-12-18)
+
+- **`scripts/layout.py`** — Rules 15/18/19 as code: `FontBook` reads char/para styles
+  (size, face, 장평 ratio, 자간 spacing, intent, line spacing); `reflow_paragraph` /
+  `reflow_sublist` rewrite `<hp:linesegarray>` with Hancom-style breaks, first-line
+  393216 / continuation 1441792 flags, hanging-indent widths and cumulative vertpos.
+  Word-first breaking is the default (66% exact match on template.hwpx multi-line
+  paragraphs vs 41% for char-only); `BREAK_MODE='char'` keeps the Rule 18 behaviour.
+- **`scripts/audit_hwpx.py`** — read-only lint for what XML validation misses:
+  R15 continuation flags, R18 stored breaks vs layout, R14 sz vs row sum (one-page
+  tables), R10, R20 guide (grey/italic) style left on filled text, R21 sample rows /
+  placeholders, R22 tokens wider than their cell, R23 line data taller than its row.
+- **SKILL.md** — mandatory fill/edit workflow (edit → re-lay out → audit → look at
+  Hancom's PDF); new Rules 20–23; Rule 14 exception for page-spanning tables (Hancom
+  stores the first-page height; shifting sz by a deleted row made the next heading
+  overlap the table); Rule 15/18 field evidence.
+
 ### Date line year notation
 
 - **No apostrophe on full years.** The curly apostrophe ’ is the year-*abbreviation*
