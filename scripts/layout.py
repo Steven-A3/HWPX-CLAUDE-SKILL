@@ -130,6 +130,8 @@ class FontBook:
                 ls_type=ls.group(1) if ls else 'PERCENT', ls=int(ls.group(2)) if ls else 160,
                 align=al.group(1) if al else 'JUSTIFY')
 
+    space_spacing = False
+
     def glyph(self, ch, cp):
         c = self.char.get(cp) or {'height': 1000, 'latin': ''}
         em = c['height']
@@ -142,7 +144,12 @@ class FontBook:
             r = 1.0
         else:
             r = FACE_TABLES.get(c['latin'], MALGUN).get(ch, 0.6)
-        # 장평(ratio) narrows the glyph; 자간(spacing) adds a share of the em
+        # 장평(ratio) narrows the glyph; 자간(spacing) adds a share of the em.
+        # Whether Hancom applies 자간 to spaces is not settled: a 휴먼명조 body
+        # paragraph at −3 % broke as if not, a body paragraph at −6 % as if so
+        # (PDF, 2026-12-21).  fit_spacing therefore checks both.
+        if ch == ' ' and not self.space_spacing:
+            spacing = 0
         return em * (r * ratio / 100.0 + spacing / 100.0)
 
 
@@ -263,8 +270,11 @@ def reflow_sublist(sub, book, width=None):
     for a, b in top_paragraphs(sub):
         p = sub[a:b]
         np, v2, n = reflow_paragraph(p, book, width, v)
-        if n == 0:   # host paragraph: keep, advance by its stored height
-            segs = re.findall(r'vertsize="(\d+)"[^>]*spacing="(-?\d+)"', p[p.rfind('<hp:linesegarray>'):])
+        if n == 0:   # host paragraph: keep its lines, move them to v, advance by their height
+            k = p.rfind('<hp:linesegarray>')
+            segs = re.findall(r'vertsize="(\d+)"[^>]*spacing="(-?\d+)"', p[k:])
+            if len(segs) == 1:
+                np = p[:k] + re.sub(r'vertpos="-?\d+"', f'vertpos="{v}"', p[k:], count=1)
             v2 = v + sum(int(x) + int(y) for x, y in segs)
         out.append(sub[last:a])
         out.append(np)
@@ -277,7 +287,7 @@ def reflow_sublist(sub, book, width=None):
 
 
 # ---- 자간 맞춤: keep words whole (Rule 24) ----------------------------------
-SPACING_STEPS = (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, -7, -8)
+SPACING_STEPS = (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -7, -8)
 
 
 def _line_ok(t, starts, chars, avail, long_word, strict=False, min_last=3):
@@ -305,11 +315,16 @@ def _line_ok(t, starts, chars, avail, long_word, strict=False, min_last=3):
     return True
 
 
-def fit_spacing(p_xml, book, width=None, steps=SPACING_STEPS, long_word=12):
+ROBUST = 0.008   # a chosen layout must give the same breaks with glyphs 0.8 % wider or narrower
+
+
+def fit_spacing(p_xml, book, width=None, steps=SPACING_STEPS, long_word=12, robust=None):
     """Smallest 자간 change (percent points added to every run's charPr) that keeps
     every word of the paragraph whole.  Returns (delta, n_lines) — delta None when
     no step works (leave the paragraph as is), 0 when it is already fine.
     Ties keep the line count of delta 0 when possible."""
+    if robust is None:
+        robust = ROBUST
     k = p_xml.rfind('<hp:linesegarray>')
     if k < 0 or re.search(r'<hp:(tbl|pic|container) ', p_xml):
         return 0, 0
@@ -341,22 +356,41 @@ def fit_spacing(p_xml, book, width=None, steps=SPACING_STEPS, long_word=12):
             starts = _breaks_with_indent(chars, avail, first_cut, hang, mode='char')
             if d == 0:
                 base_lines = len(starts)
-            layouts.append((d, starts, chars))
+            # Hancom's real glyph widths differ a little from our tables (substituted
+            # Latin fonts on macOS); keep only layouts whose breaks do not move.
+            stable = True
+            if robust:
+                variants = [chars]
+                book.space_spacing = True
+                alt = []
+                for cp, txt in runs:
+                    alt += [(ch, book.glyph(ch, cp)) for ch in txt]
+                book.space_spacing = False
+                variants.append(alt)
+                stable = all(_breaks_with_indent([(c, w * k) for c, w in v], avail, first_cut, hang,
+                                                 mode='char') == starts
+                             for v in variants for k in (1 - robust, 1, 1 + robust))
+            layouts.append((d, starts, chars, stable))
         # whole words and no orphan first; then allow a short last line; cut a
         # long word only if nothing else works
-        for strict, min_last in ((True, 3), (True, 1), (False, 3), (False, 1)):
-            for d, starts, chars in layouts:
+        for need_stable, strict, min_last in ((True, True, 3), (True, True, 1), (False, True, 3), (False, True, 1),
+                                              (False, False, 3), (False, False, 1)):
+            for d, starts, chars, stable in layouts:
+                if need_stable and not stable:
+                    continue
                 if _line_ok(t, starts, chars, avail, long_word, strict=strict, min_last=min_last):
                     cand = (len(starts) > base_lines, abs(d), d > 0, d, len(starts))
                     if best is None or cand < best:
                         best = cand
             if best is not None:
+                fit_spacing.last_pass = (need_stable, strict, min_last)
                 break
     finally:
         for cp, (sh, sl) in saved.items():
             book.char[cp]['spacing'] = sh
             book.char[cp]['spacing_latin'] = sl
     if best is None:
+        fit_spacing.last_pass = None
         return None, base_lines
     return best[3], best[4]
 
@@ -373,3 +407,35 @@ def cell_box(tc_xml, tbl_xml_head):
     tbl = re.search(r'<hp:inMargin left="(\d+)" right="(\d+)" top="(\d+)" bottom="(\d+)"', tbl_xml_head)
     m = own if (has and has.group(1) == '1') or not tbl else tbl
     return w - int(m.group(1)) - int(m.group(2)), int(m.group(3)) + int(m.group(4))
+
+
+def _top_level(xml, tag):
+    """(start, end) of the <hp:TAG> elements at the top nesting level of xml
+    (nested tables keep their own rows and cells)."""
+    out, depth, start = [], 0, None
+    for m in re.finditer(r'<hp:%s[ >]|</hp:%s>|<hp:tbl |</hp:tbl>' % (tag, tag), xml):
+        g = m.group(0)
+        if g.startswith('<hp:tbl'):
+            depth += 1
+        elif g == '</hp:tbl>':
+            depth -= 1
+        elif g.startswith('</'):
+            if depth == 0 and start is not None:
+                out.append((start, m.end()))
+                start = None
+        elif depth == 0:
+            start = m.start()
+    return out
+
+
+def table_rows(tbl_xml):
+    """Rows of one table (string from '<hp:tbl ' to '</hp:tbl>'), nesting-safe."""
+    inner_start = tbl_xml.find('>') + 1
+    body = tbl_xml[inner_start:tbl_xml.rfind('</hp:tbl>')]
+    return [(a + inner_start, b + inner_start) for a, b in _top_level(body, 'tr')]
+
+
+def row_cells(tr_xml):
+    """Cells of one row, nesting-safe."""
+    body = tr_xml[len('<hp:tr>'):tr_xml.rfind('</hp:tr>')]
+    return [(a + 7, b + 7) for a, b in _top_level(body, 'tc')]

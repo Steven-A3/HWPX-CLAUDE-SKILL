@@ -4,6 +4,11 @@
 
 ### Whole words, vertical rhythm, true cell width (second Hancom PDF audit, 2026-12-21)
 
+- `fit_spacing` now requires breaks that hold under both 자간-on-spaces hypotheses and
+  ±0.8 % glyph width (`ROBUST`); `last_pass` tells when only an unstable fit exists.
+- `layout.table_rows` / `row_cells`: nesting-safe row and cell iteration;
+  `reflow_sublist` moves host paragraphs (inline tables) to the running vertpos.
+
 - **Rule 24 / `layout.fit_spacing`** — per-paragraph 자간 (0, ±1 … −8 %) so lines
   change only at spaces and the last line has ≥ 3 characters; long words (> 12
   chars or > 60% of the line) may be cut only when nothing else works.
