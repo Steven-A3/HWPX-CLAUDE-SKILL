@@ -74,17 +74,18 @@ Most failures on government forms are layout failures that XML validation never 
 
 1. **Read** the form: which cells are guide text (grey/italic sample style, Rule 20), which rows are sample rows (`…`, Rule 21), which tables span pages (Rule 14).
 2. **Edit** by string surgery (Rule 9), replacing guide style with the form's body style as you fill (Rule 20).
-3. **Re-lay out every paragraph you touched** with `scripts/layout.py` — text, width, paraPr or charPr changes all count. Then set row heights from the new content and `sz` per Rule 14. Never keep line data from another width or another text.
+3. **Keep words whole and set the rhythm** — per paragraph `layout.fit_spacing()` (Rule 24); spacer sizes and page breaks per Rule 25.
+4. **Re-lay out every paragraph you touched** with `scripts/layout.py` — text, width, paraPr or charPr changes all count. Then set row heights from the new content and `sz` per Rule 14. Never keep line data from another width or another text.
    ```python
    import sys; sys.path.insert(0, 'SKILL_DIR/scripts'); import layout
    book = layout.FontBook(header_xml)
    new_sub, content_h = layout.reflow_sublist(cell_body_xml, book, width=cell_inner_width)
    ```
-4. **Audit** the result and fix every ERROR before handing it over:
+5. **Audit** the result and fix every ERROR before handing it over:
    ```bash
    python3 SKILL_DIR/scripts/audit_hwpx.py OUT.hwpx        # exit 1 on ERROR
    ```
-5. **Look at it.** When the user can export a PDF from Hancom, ask for it and inspect every page (`pdftoppm -r 80 -png file.pdf pg`, then view each PNG). Check the list in Rule 23. A clean audit is not proof — only Hancom's own rendering is.
+6. **Look at it.** When the user can export a PDF from Hancom, ask for it and inspect every page (`pdftoppm -r 80 -png file.pdf pg`, then view each PNG). Check the list in Rule 23. A clean audit is not proof — only Hancom's own rendering is.
 
 A file the user opened and saved in Hancom is **not** clean: Hancom keeps the stored line data of paragraphs nobody edited and keeps a stale table `sz`. Audit it as if you had written it.
 
@@ -300,6 +301,7 @@ These rules were discovered through production failures where generated files we
 - **Solution**: `table_fixer.fix_table()` 가 자동으로 `<hp:sz height>`를 col-0 cellSz 합으로 갱신한다. 행 추가 코드에서 별도로 신경 쓸 필요 없다 — `fix_table()`만 호출하면 된다.
 - **Validation**: `table_fixer.validate_table()`이 `sz.height` 필드 불일치를 명시적으로 보고한다.
 - **쪽을 넘는 표는 예외**: 한글이 저장한 파일에서 쪽을 넘는 표는 `sz height` 가 행 높이 합보다 작다(양식 원본: 첫 쪽에 놓인 행들의 높이 합과 같았다. `assets/template.hwpx` 52개 표 중 39개만 sz = 행 합). 이런 표의 행을 지우거나 더하면서 sz 를 같은 양만큼 빼거나 더하면, 한글이 다음 쪽에서 표 뒤 문단을 표 위에 겹쳐 그린다(실제 사고: 「□ 초기사업화 지원 자금 집행계획(안)」 제목이 합계 행과 겹침).
+- **다시 확인한 것 (2026-12-21)**: 같은 양식을 한글이 다시 저장했을 때는 쪽을 넘는 상자 표도 sz = 행 높이 합(89,782)으로 적었다. 증거가 엇갈리므로, 행을 바꿨으면 sz 는 늘 행 높이 합으로 적고 PDF 로 확인한다.
 - **그래서**: 고친 표는 **한 쪽 안에 들어가게** 만들고(빈 예시 행 삭제, 열 너비 조정, Rule 22) sz = 행 높이 합으로 적는다. 쪽을 넘을 수밖에 없는 표는 sz 를 건드리지 않고 사용자에게 한글에서 열어 확인하도록 알린다.
 
 ### Rule 15: Lineseg Flags — First Line 393216, Continuation Lines 1441792 (셀 안 포함)
@@ -329,7 +331,8 @@ These rules were discovered through production failures where generated files we
   - 진하게는 폭이 같다(가짜 진하게). 자간 s% 는 글자마다 em × s/100 을 더한다(글자 모양 `<hh:spacing hangul>`).
 - **다른 글꼴**: 같은 글꼴로 한글이 내보낸 PDF 에서 `pdfplumber` 로 글자마다 `min(width/size)` 를 모으면 폭표가 된다(양쪽 정렬로 늘어난 값은 최솟값에서 빠진다). 띄어쓰기 배치 폭은 PDF 에 나오지 않으므로, 한글이 저장한 문단의 `textpos` 와 대조해 맞춘다.
 - **Verify**: 만든 파일을 한글에서 열어 저장하면, 한글이 다시 계산한 문단은 둘째 줄부터 flags 1441792 를 갖는다. 같은 문장의 `textpos` 목록을 내 파일과 비교해 일치율을 잰다.
-- **어절 우선 vs 글자 단위 — 문서마다 다르다**: `assets/template.hwpx`(한글 저장, 휴먼명조·맑은 고딕 섞임) 의 여러 줄 문단 179개에서 「마지막으로 들어가는 띄어쓰기에서 끊고, 없을 때만 글자에서 끊기」가 118개(66%), 글자 단위만 쓰면 74개(41%) 일치했다. `breakNonLatinWord` 값과 상관없었다. 그래서 `layout.py` 는 어절 우선(`BREAK_MODE='word'`)이 기본이고, 위 맑은 고딕 보고서처럼 글자 단위가 맞는 문서에서는 `layout.BREAK_MODE='char'` 로 바꾼다. 어느 쪽인지는 같은 문서에서 한글이 저장한 문단으로 잰다.
+- **글자 단위가 한글의 규칙이다 (재확인)**: 우리가 만든 양식 파일을 한글(macOS)이 열어 다시 배치하고 저장한 결과, 여러 줄 문단 33개 모두 `layout.py` 글자 단위(`BREAK_MODE='char'`, 기본값)와 줄 시작 위치가 같았다(맑은 고딕 표 칸 + 휴먼명조 본문, 2026-12-21). `assets/template.hwpx` 에서 어절 단위가 더 잘 맞은 것(66% 대 41%)은 한글이 다시 배치하지 않은 채 남은 줄 데이터였다. 낱말이 갈리는 것은 모드를 바꿔서가 아니라 자간으로 막는다(Rule 24).
+- **줄 폭 = 칸 안쪽 폭, 단 `hasMargin="0"` 칸은 표의 `<hp:inMargin>` 으로 뺀다**: 칸에 `<hp:cellMargin left="450" …>` 이 적혀 있어도 `hasMargin="0"` 이면 한글은 표의 안쪽 여백(예: 141)을 쓴다. 10,100 폭 칸에 「1,700,000원×1대」(7,547)가 한 줄로 그려진 것으로 확인했다(9,200 이면 넘친다). `layout.cell_box()` 가 이 규칙으로 폭을 낸다.
 - **장평·자간**: 글자 모양의 `<hh:ratio>`(장평)는 글자 폭에 곱하고 `<hh:spacing>`(자간)은 em 의 % 로 더한다. 장평을 빼면 「과기정통부」 같은 좁은 칸에서 줄 수가 틀린다. `layout.FontBook` 이 둘 다 읽는다.
 - **실제 사고 (PDF 감사)**: 어림 폭으로 띄어쓰기에서만 끊어 적은 셀 문단은 한글에서 ① 양쪽 정렬 줄에 큰 빈칸, ② 「16,000,00 / 0」 처럼 숫자가 갈라짐, ③ 「재료·기계장 / 치 구입비」 같은 엉뚱한 줄바꿈으로 그려졌다. 셋 다 저장된 `textpos` 를 그대로 따른 결과다.
 
@@ -392,7 +395,25 @@ def breaks(t, width, em, hang=0, spacing=0):   # 줄 시작 위치 목록
 | 표 맨 끝 한두 행(합계)만 다음 쪽 | 빈 예시 행, 열 너비 | 21, 22 |
 | 칸 위아래 여백이 지나치게 큼 | 행 높이를 줄이지 않음(늘리기만 함) | 22 |
 | 【 】 · `…` 가 남음 | 채우지 않음 | 21 |
+| 낱말이 줄 끝에서 갈림, 마지막 줄에 한두 글자 | 글자 단위 줄 나눔 | 24 |
+| 묶음 사이와 절 사이 간격이 같음, 표 바로 밑 제목이 선에 붙음, 제목만 쪽 끝에 남음 | 간격 위계·쪽 나눔 없음 | 25 |
 PDF 의 글자 폭은 `pdfplumber` 로 `min(width/size)` 를 모으면 그 글꼴의 폭표가 된다(Rule 18 「다른 글꼴」). macOS 한글은 없는 라틴 글꼴(HCI Poppy 등)을 다른 글꼴로 바꿔 그리므로, 라틴 글자 폭은 같은 파일이라도 운영체제마다 다를 수 있다.
+
+### Rule 24: Keep Words Whole with 자간 (낱말이 줄 끝에서 갈리지 않게)
+- **Symptom**: 「이용 범 / 위는」, 「나 / 오지만」, 「필요 조 / 도」, 「13,200,000원×1 / 식」처럼 낱말이 줄 끝에서 갈리거나, 「않음」 같은 한두 글자가 마지막 줄에 혼자 남는다. 한글은 글자 단위로 끊으므로(Rule 18) 그냥 두면 반드시 생긴다.
+- **Rule** (공문서 관행): 문단마다 자간을 조금 좁히거나 넓혀 **줄이 띄어쓰기에서만 바뀌게** 한다. 마지막 줄은 3글자 이상. 12글자가 넘거나 줄 폭의 60% 를 넘는 긴 낱말만 예외로 자를 수 있다.
+  - `layout.fit_spacing(p, book, width)` 가 0, −1, +1, −2, … −8 % 중 가장 작은 변화를 고른다(줄 수가 늘지 않는 것 먼저). 찾으면 그 문단의 글자 모양을 복제해 `<hh:spacing>` 의 모든 언어 값에 더하고(`charProperties itemCnt` 증가) 런의 `charPrIDRef` 를 바꾼 뒤 `reflow_paragraph` 로 다시 배치한다.
+  - 자간으로 안 되면(좁은 칸, 괄호가 붙은 낱말) 문구를 줄이거나 순서를 바꾼다: 「검수대 시제품에 재사용」→「검수대 시제품 재사용」, 「상자 윗면 전체 촬영(16mm), 근접 판독(25mm)」→「윗면 전체(16mm)·근접 판독(25mm) 촬영」. 표 머리글처럼 두 줄이 정해진 것은 문단을 둘로 나눈다(「산출근거」 / 「(단가×수량)」).
+  - 자간은 −8 ~ +5 % 안에서. 그 밖은 글자가 눈에 띄게 뭉치거나 벌어진다.
+- **Detection**: `audit_hwpx.py` R24.
+
+### Rule 25: Vertical Rhythm Between Paragraphs and Sections (문단·절 간격)
+- **Symptom**: ◦ 묶음 사이 빈 줄이 본문 한 줄만큼 커서 절(②·③) 사이와 구분되지 않는다. 표 바로 아래 「□ 제목」이 표 아래 선에 붙어 겹쳐 보인다. 절 제목과 상자 머리만 쪽 끝에 남고 내용은 다음 쪽에서 시작한다.
+- **Rule**:
+  - 간격의 위계: **절 사이(②·③ 앞) > 묶음 사이(◦ 묶음끼리) > 줄 사이**. 양식이 빈 문단으로 간격을 만들면, 묶음 사이 빈 문단은 작은 글자(예: 6pt, 줄 0.4줄)로, 절 사이 빈 문단은 본문 크기(약 1줄)로 둔다. 새 글자 모양은 기존 것을 복제해 `height` 만 바꾼다.
+  - 「□」 제목 앞에는 언제나 간격이 있어야 한다. 표 바로 뒤에 오면 빈 문단을 넣거나, 그 절을 새 쪽에서 시작한다(`<hp:p pageBreak="1">`).
+  - 제목·상자 머리가 쪽 끝에 홀로 남으면 그 제목 문단에 `pageBreak="1"` 을 둔다(이번 양식: 「□ 초기사업화 지원 자금 집행계획(안)」).
+  - 간격을 바꾼 뒤 칸 안 vertpos 를 다시 쌓고(`reflow_sublist`), 행 높이와 표 sz 를 다시 낸다.
 
 ### Rule 16: Empty-Cell Text Injection Requires subList Swap
 - **Problem**: 빈 셀(`<hp:run charPrIDRef="X"/>`, `<hp:t>` 없음)에 인라인으로 `<hp:t>NEW</hp:t>`를 추가하면, 그 셀의 paraPr/charPr이 "빈 셀용"(작은 크기·투명 등)이라 텍스트가 비정상적으로 렌더링된다.
@@ -472,12 +493,14 @@ The HWPX skill uses a modular architecture. `generate_hwpx.py` handles new docum
   - `FontBook(header_xml)` → charPr 별 크기·글꼴·장평·자간·색·기울임, paraPr 별 intent·left·줄 간격·정렬
   - `reflow_paragraph(p_xml, book, width=None, vstart=0)` → `(xml, vend, n_lines)`. 첫 줄 393216, 이어지는 줄 1441792, `horzsize` = 칸 안쪽 폭, 내어쓰기 줄은 |intent| 만큼 좁게 끊음. 표·그림을 품은 문단은 건드리지 않음
   - `reflow_sublist(cell_body, book, width)` → `(new_body, content_height)`; 칸 높이 = content_height + 위아래 여백
-  - `breaks(chars, width, hang)`, `text_width(text, book, charPr)`; `BREAK_MODE = 'word' | 'char'` (Rule 18)
+  - `breaks(chars, width, hang)`, `text_width(text, book, charPr)`; `BREAK_MODE = 'char'`(기본, 한글과 같음) `| 'word'` (Rule 18)
+  - `fit_spacing(p_xml, book, width)` → `(자간 변화 %, 줄 수)`: 낱말을 자르지 않는 가장 작은 자간 변화(Rule 24). `None` 이면 문구를 고친다
+  - `cell_box(tc_xml, tbl_head)` → `(안쪽 폭, 위아래 여백)`: `hasMargin="0"` 이면 표의 inMargin (Rule 22)
 - **Width tables**: 맑은 고딕(Rule 18 표), 휴먼명조 한글 1.0·띄어쓰기 0.5(한글 PDF 측정), 라틴은 세리프 근사. 모르는 글꼴은 맑은 고딕 표.
 
 ### scripts/audit_hwpx.py — Layout Audit (read-only)
 - `python3 scripts/audit_hwpx.py FILE.hwpx [--json] [--all]` — ERROR 가 있으면 exit 1
-- R15 이어지는 줄 flags(intent ≠ 0 이면 ERROR), R18 저장된 줄 나눔 ≠ layout.py, R14 sz ≠ 행 합(한 쪽 표만 WARN, 쪽을 넘는 표는 INFO), R10 rowCnt/rowAddr, R20 예시 서식(회색·기울임), R21 견본 행·【 】, R22 칸보다 넓은 낱말, R23 행보다 긴 줄 데이터
+- R15 이어지는 줄 flags(intent ≠ 0 이면 ERROR), R18 저장된 줄 나눔 ≠ layout.py, R24 줄 끝에서 갈린 낱말·외톨이 마지막 줄, R14 sz ≠ 행 합(한 쪽 표만 WARN, 쪽을 넘는 표는 INFO), R10 rowCnt/rowAddr, R20 예시 서식(회색·기울임), R21 견본 행·【 】, R22 칸보다 넓은 낱말, R23 행보다 긴 줄 데이터
 - 한글이 저장한 `assets/template.hwpx` 에서도 WARN 이 수백 개 나온다(라틴 폭 근사, 양식 원본의 393216). WARN 은 「볼 곳」 목록이고, 넘겨주기 전에 지울 것은 ERROR 다.
 
 ### scripts/zip_handler.py — Compress-Type Preserving ZIP Handler

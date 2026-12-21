@@ -202,18 +202,19 @@ def reflow_paragraph(p_xml, book, width=None, vstart=0):
     return p_xml[:k] + '<hp:linesegarray>' + ''.join(segs) + '</hp:linesegarray>' + p_xml[e:], v, len(starts)
 
 
-BREAK_MODE = 'word'   # 'word': last space that fits, else per character; 'char': per character
+BREAK_MODE = 'char'   # 'char': per character (Hancom); 'word': last space that fits, else per character
 
 
 def _breaks_with_indent(chars, avail, first_cut, hang, mode=None):
     """Line starts.  First line is `first_cut` narrower (positive indent), later
     lines `hang` narrower (hanging indent).
 
-    mode 'word' (default) ends a line at the last space that fits and splits a
-    word only when no space fits; this matched Hancom's own breaks in 66% of the
-    multi-line paragraphs of assets/template.hwpx (char-only: 41%).  mode 'char'
-    is the rule SKILL.md Rule 18 measured on a 맑은 고딕 justified report.
-    Measure on the document at hand (Rule 18 'Verify') before trusting either."""
+    mode 'char' (default) is Hancom's own rule: a file Hancom re-laid out and
+    saved matched it in 33 of 33 multi-line paragraphs (맑은 고딕 cells and
+    휴먼명조 body, 2026-12-21), and the 맑은 고딕 report of Rule 18 in 105/108 lines.
+    mode 'word' ends a line at the last space that fits; it only matched better on
+    stored line data Hancom had not re-laid out (assets/template.hwpx).  To keep
+    words whole, do not switch modes — adjust 자간 per paragraph (`fit_spacing`)."""
     mode = mode or BREAK_MODE
     t = ''.join(c for c, _ in chars)
     w = [x for _, x in chars]
@@ -273,3 +274,102 @@ def reflow_sublist(sub, book, width=None):
         v = v2
     out.append(sub[last:])
     return ''.join(out), v - last_sp
+
+
+# ---- 자간 맞춤: keep words whole (Rule 24) ----------------------------------
+SPACING_STEPS = (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, -7, -8)
+
+
+def _line_ok(t, starts, chars, avail, long_word, strict=False, min_last=3):
+    """Every line after the first starts right after a space; the last line has at
+    least `min_last` visible characters (no orphan such as 「않음」 alone).
+    Unless strict, a long word (more than `long_word` characters, or wider than
+    60% of the line) may be cut."""
+    w = [x for _, x in chars]
+    if len(starts) > 1 and len(t[starts[-1]:].strip()) < min_last and ' ' in t.strip():
+        return False
+    for e in starts[1:]:
+        if t[e - 1] == ' ':
+            continue
+        if strict:
+            return False
+        a = e
+        while a > 0 and t[a - 1] != ' ':
+            a -= 1
+        b = e
+        while b < len(t) and t[b] != ' ':
+            b += 1
+        if (b - a) > long_word or sum(w[a:b]) > 0.6 * avail:
+            continue
+        return False
+    return True
+
+
+def fit_spacing(p_xml, book, width=None, steps=SPACING_STEPS, long_word=12):
+    """Smallest 자간 change (percent points added to every run's charPr) that keeps
+    every word of the paragraph whole.  Returns (delta, n_lines) — delta None when
+    no step works (leave the paragraph as is), 0 when it is already fine.
+    Ties keep the line count of delta 0 when possible."""
+    k = p_xml.rfind('<hp:linesegarray>')
+    if k < 0 or re.search(r'<hp:(tbl|pic|container) ', p_xml):
+        return 0, 0
+    runs = _runs(p_xml)
+    t = ''.join(x for _, x in runs)
+    if not t.strip():
+        return 0, 0
+    pp = re.search(r'paraPrIDRef="(\d+)"', p_xml).group(1)
+    para = book.para.get(pp, {'intent': 0, 'left': 0})
+    old = re.search(r'<hp:lineseg [^>]*/>', p_xml[k:])
+    horz = width if width is not None else int(re.search(r'horzsize="(\d+)"', old.group(0)).group(1))
+    intent = para['intent']
+    hang = -intent if intent < 0 else 0
+    first_cut = intent if intent > 0 else 0
+    avail = horz - para['left']
+    saved = {cp: (book.char[cp].get('spacing', 0), book.char[cp].get('spacing_latin', 0))
+             for cp, _ in runs if cp in book.char}
+    base_lines = None
+    best = None
+    try:
+        layouts = []
+        for d in steps:
+            for cp, (sh, sl) in saved.items():
+                book.char[cp]['spacing'] = sh + d
+                book.char[cp]['spacing_latin'] = sl + d
+            chars = []
+            for cp, txt in runs:
+                chars += [(ch, book.glyph(ch, cp)) for ch in txt]
+            starts = _breaks_with_indent(chars, avail, first_cut, hang, mode='char')
+            if d == 0:
+                base_lines = len(starts)
+            layouts.append((d, starts, chars))
+        # whole words and no orphan first; then allow a short last line; cut a
+        # long word only if nothing else works
+        for strict, min_last in ((True, 3), (True, 1), (False, 3), (False, 1)):
+            for d, starts, chars in layouts:
+                if _line_ok(t, starts, chars, avail, long_word, strict=strict, min_last=min_last):
+                    cand = (len(starts) > base_lines, abs(d), d > 0, d, len(starts))
+                    if best is None or cand < best:
+                        best = cand
+            if best is not None:
+                break
+    finally:
+        for cp, (sh, sl) in saved.items():
+            book.char[cp]['spacing'] = sh
+            book.char[cp]['spacing_latin'] = sl
+    if best is None:
+        return None, base_lines
+    return best[3], best[4]
+
+
+def cell_box(tc_xml, tbl_xml_head):
+    """(inner_width, top+bottom) of a <hp:tc>.  hasMargin="0" cells use the
+    table's <hp:inMargin>, not their own <hp:cellMargin> — Hancom draws them that
+    way (a 10100-wide cell with cellMargin 450 but inMargin 141 fits 9818, not 9200)."""
+    b = tc_xml.rfind('</hp:subList>')
+    meta = tc_xml[b:]
+    w = int(re.search(r'<hp:cellSz width="(\d+)"', meta).group(1))
+    own = re.search(r'<hp:cellMargin left="(\d+)" right="(\d+)" top="(\d+)" bottom="(\d+)"', meta)
+    has = re.search(r'hasMargin="(\d)"', tc_xml[:tc_xml.find('>')])
+    tbl = re.search(r'<hp:inMargin left="(\d+)" right="(\d+)" top="(\d+)" bottom="(\d+)"', tbl_xml_head)
+    m = own if (has and has.group(1) == '1') or not tbl else tbl
+    return w - int(m.group(1)) - int(m.group(2)), int(m.group(3)) + int(m.group(4))

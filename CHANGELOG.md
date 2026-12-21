@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Whole words, vertical rhythm, true cell width (second Hancom PDF audit, 2026-12-21)
+
+- **Rule 24 / `layout.fit_spacing`** — per-paragraph 자간 (0, ±1 … −8 %) so lines
+  change only at spaces and the last line has ≥ 3 characters; long words (> 12
+  chars or > 60% of the line) may be cut only when nothing else works.
+- **Rule 25** — spacing hierarchy (section gap > group gap > line), a gap before every
+  「□」 heading, `pageBreak="1"` for a heading stranded at a page end.
+- **`layout.cell_box`** — `hasMargin="0"` cells use the table `inMargin` for width
+  (confirmed: a 10,100-wide cell drew 「1,700,000원×1대」 on one line).
+- **`BREAK_MODE` default back to `'char'`** — Hancom's own re-layout of our file
+  matched char breaking in 33/33 multi-line paragraphs.
+- **audit R24** — word cut at a line end / orphan last line; R22 uses `cell_box`.
+
 ### Form-filling layout: layout engine + audit (from a Hancom PDF audit, 2026-12-18)
 
 - **`scripts/layout.py`** — Rules 15/18/19 as code: `FontBook` reads char/para styles
