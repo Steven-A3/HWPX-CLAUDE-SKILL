@@ -123,10 +123,12 @@ class FontBook:
             case = b.split('<hp:default>')[0]
             it = re.search(r'<hc:intent value="(-?\d+)"', case)
             lf = re.search(r'<hc:left value="(-?\d+)"', case)
+            rt = re.search(r'<hc:right value="(-?\d+)"', case)
             ls = re.search(r'<hh:lineSpacing type="(\w+)" value="(\d+)"', case)
             al = re.search(r'<hh:align horizontal="(\w+)"', b)
             self.para[m.group(1)] = dict(
                 intent=int(it.group(1)) if it else 0, left=int(lf.group(1)) if lf else 0,
+                right=int(rt.group(1)) if rt else 0,
                 ls_type=ls.group(1) if ls else 'PERCENT', ls=int(ls.group(2)) if ls else 160,
                 align=al.group(1) if al else 'JUSTIFY')
 
@@ -193,7 +195,7 @@ def reflow_paragraph(p_xml, book, width=None, vstart=0):
     intent = para['intent']
     hang = -intent if intent < 0 else 0
     first_cut = intent if intent > 0 else 0
-    avail = horz - para['left']
+    avail = horz - para['left'] - para.get('right', 0)
     if chars:
         # first line loses a positive indent; later lines lose a hanging indent
         starts = _breaks_with_indent(chars, avail, first_cut, hang)
@@ -339,7 +341,7 @@ def fit_spacing(p_xml, book, width=None, steps=SPACING_STEPS, long_word=12, robu
     intent = para['intent']
     hang = -intent if intent < 0 else 0
     first_cut = intent if intent > 0 else 0
-    avail = horz - para['left']
+    avail = horz - para['left'] - para.get('right', 0)
     saved = {cp: (book.char[cp].get('spacing', 0), book.char[cp].get('spacing_latin', 0))
              for cp, _ in runs if cp in book.char}
     base_lines = None
@@ -431,7 +433,8 @@ def _top_level(xml, tag):
 def table_rows(tbl_xml):
     """Rows of one table (string from '<hp:tbl ' to '</hp:tbl>'), nesting-safe."""
     inner_start = tbl_xml.find('>') + 1
-    body = tbl_xml[inner_start:tbl_xml.rfind('</hp:tbl>')]
+    end = tbl_xml.rfind('</hp:tbl>')
+    body = tbl_xml[inner_start:end if end >= 0 else len(tbl_xml)]
     return [(a + inner_start, b + inner_start) for a, b in _top_level(body, 'tr')]
 
 

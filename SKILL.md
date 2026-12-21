@@ -1,6 +1,6 @@
 ---
-name: hwpx
-description: "**HWPX Document Generator**: Create Korean government-style HWPX (한글) documents with proper formatting, tables, headers, and cover pages based on the 이노베이션아카데미 standard report template. Supports structured reports with title headers, hierarchical content (□/ㅇ/-/* markers), data tables, and appendix sections; also fills existing government forms (양식) and audits their layout against Hancom rendering.\n  - MANDATORY TRIGGERS: HWPX, .hwpx, 한글, 한글파일, HWP, 보고서, 업무보고, 양식, 서식 채우기, 한컴, Hancom"
+name: "hwpx"
+description: "**HWPX Document Generator**: Create Korean government-style HWPX (한글) documents with proper formatting, tables, headers, and cover pages based on the 이노베이션아카데미 standard report template. Supports structured reports with title headers, hierarchical content (□/ㅇ/-/* markers), data tables, and appendix sections; also fills existing government forms (양식) and audits their layout against Hancom rendering. - MANDATORY TRIGGERS: HWPX, .hwpx, 한글, 한글파일, HWP, 보고서, 업무보고, 양식, 서식 채우기, 한컴, Hancom"
 ---
 
 # HWPX Document Generator
@@ -418,6 +418,17 @@ PDF 의 글자 폭은 `pdfplumber` 로 `min(width/size)` 를 모으면 그 글�
   - 「□」 제목 앞에는 언제나 간격이 있어야 한다. 표 바로 뒤에 오면 빈 문단을 넣거나, 그 절을 새 쪽에서 시작한다(`<hp:p pageBreak="1">`).
   - 제목·상자 머리가 쪽 끝에 홀로 남으면 그 제목 문단에 `pageBreak="1"` 을 둔다(이번 양식: 「□ 초기사업화 지원 자금 집행계획(안)」).
   - 간격을 바꾼 뒤 칸 안 vertpos 를 다시 쌓고(`reflow_sublist`), 행 높이와 표 sz 를 다시 낸다.
+
+### Rule 26: New Header Items Need New IDs — borderFill Ids Start at 1 (새 서식 번호)
+- **Symptom**: 새로 만든 표의 테두리 굵기가 칸마다 달라 세로선이 어긋나고, 음영이 엉뚱한 칸에 들어가며 바깥 굵은 선이 끊긴다. XML 은 well-formed 이고 감사도 통과한다.
+- **Cause**: header.xml 에 항목을 복제해 넣을 때 새 id 를 `itemCnt` 로 정했다. `charPr`·`paraPr` 은 0번부터라 `itemCnt` 가 비어 있는 다음 번호지만, **`borderFill` 은 1번부터**라 `itemCnt` 가 마지막 기존 id 와 같다 → 같은 id 가 둘이 되어 한글이 다른 테두리를 가져다 쓴다.
+- **Rule**: 새 id 는 언제나 **그 목록에 있는 id 의 최댓값 + 1** 로 정하고, `itemCnt` 는 1 늘린다. 넣은 뒤 id 가 겹치지 않는지 센다(`len(ids) == len(set(ids))`).
+- **Also**: 새 표의 칸마다 테두리를 고를 때 위치를 본다 — 바깥쪽 변(첫 열의 왼쪽, 끝 열의 오른쪽, 첫 행의 위, 끝 행의 아래)만 굵게, 머리칸·항목칸만 음영. 같은 조합은 한 번만 만들어 다시 쓴다.
+
+### Rule 27: Inline Tables Cannot Split Across Pages (글자처럼 취급한 표의 높이)
+- **Symptom**: 양식 원본은 한 쪽인데, 채운 뒤 마지막 한 줄(「멘토기관장 귀하」)만 다음 쪽으로 넘어간다.
+- **Cause**: 양식의 쪽 여유가 수백 단위뿐인데, 맥 한글의 글자 폭·줄 높이가 조금 달라 넘친다. `treatAsChar="1"` 표는 쪽 사이에서 나뉘지 않는다.
+- **Rule**: 내용을 다 채운 뒤 큰 칸(세부내용 상자 등)의 높이를 **필요 높이 + 여백 1~1.5줄** 로 줄여 쪽 여유를 만든다. 칸 `cellSz`, 표 `sz`, 표를 품은 문단의 줄 높이(vertsize)를 같은 차이만큼 함께 줄인다.
 
 ### Rule 16: Empty-Cell Text Injection Requires subList Swap
 - **Problem**: 빈 셀(`<hp:run charPrIDRef="X"/>`, `<hp:t>` 없음)에 인라인으로 `<hp:t>NEW</hp:t>`를 추가하면, 그 셀의 paraPr/charPr이 "빈 셀용"(작은 크기·투명 등)이라 텍스트가 비정상적으로 렌더링된다.

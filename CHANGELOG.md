@@ -1,5 +1,7 @@
 # CHANGELOG
 
+- Rule 26: 새 header 항목 id 는 최댓값+1 (borderFill 은 1부터). Rule 27: 글자처럼 취급한 표는 쪽을 넘지 못함 — 큰 칸 높이를 내용에 맞춰 줄임. `layout.table_rows` 가 닫는 태그 없는 표 조각도 받음. 문단 오른쪽 여백(`right`)을 줄 폭 계산에 반영.
+
 ## [Unreleased]
 
 ### Whole words, vertical rhythm, true cell width (second Hancom PDF audit, 2026-12-21)
