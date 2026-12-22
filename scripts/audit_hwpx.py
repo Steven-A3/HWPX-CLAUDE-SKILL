@@ -14,6 +14,7 @@ Checks (rule numbers refer to SKILL.md):
   R21  placeholder left in the form ( …  【】  OO  ○○  예시  작성 )
   R22  a number or single word wider than its cell                → wraps mid-number
   R23  stored line data taller than its row                         → Hancom grows the row, sz goes stale
+  R24  a word cut at a line end, or a 1–2 character last line        → fix with 자간 (layout.fit_spacing)
 
 Exit status 1 when any ERROR is found.
 """
@@ -92,6 +93,15 @@ def audit(path):
                 new_tp = [int(v) for v in re.findall(r'textpos="(\d+)"', new[new.rfind('<hp:linesegarray>'):])]
                 if n and old_tp != new_tp:
                     add('WARN', 'R18', where, f'stored breaks {old_tp} vs layout {new_tp}')
+            tps = [int(v) for v in re.findall(r'textpos="(\d+)"', p[p.rfind('<hp:linesegarray>'):])] if segs else []
+            if len(tps) > 1 and txt.strip():
+                cut = [e for e in tps[1:] if 0 < e < len(txt) and txt[e - 1] != ' '
+                       and len(re.findall(r'\S+', txt[txt.rfind(' ', 0, e) + 1:])[0]) <= 12]
+                if cut:
+                    e = cut[0]
+                    add('WARN', 'R24', where, f'word cut at line end: "{txt[max(0, e - 6):e]}|{txt[e:e + 6]}" — adjust 자간 (layout.fit_spacing)')
+                elif len(txt[tps[-1]:].strip()) < 3 and ' ' in txt.strip():
+                    add('WARN', 'R24', where, f'orphan last line "{txt[tps[-1]:].strip()}"')
             for cp, t in layout._runs(p):
                 c = book.char.get(cp)
                 if t.strip() and c and (c['color'].upper() in GUIDE_COLORS or c['italic']):
@@ -136,7 +146,7 @@ def audit(path):
                 span = re.search(r'rowSpan="(\d+)"', c[b:])
                 if not (ch and mg):
                     continue
-                inner_w = int(ch.group(1)) - int(mg.group(1)) - int(mg.group(2))
+                inner_w, _ = layout.cell_box(c, head + tb[len(head):tb.find('<hp:tr>')])
                 for pa, pb in layout.top_paragraphs(sub):
                     p = sub[pa:pb]
                     for cp, t in layout._runs(p):

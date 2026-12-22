@@ -1,6 +1,26 @@
 # CHANGELOG
 
+- Rule 26: 새 header 항목 id 는 최댓값+1 (borderFill 은 1부터). Rule 27: 글자처럼 취급한 표는 쪽을 넘지 못함 — 큰 칸 높이를 내용에 맞춰 줄임. `layout.table_rows` 가 닫는 태그 없는 표 조각도 받음. 문단 오른쪽 여백(`right`)을 줄 폭 계산에 반영.
+
 ## [Unreleased]
+
+### Whole words, vertical rhythm, true cell width (second Hancom PDF audit, 2026-12-21)
+
+- `fit_spacing` now requires breaks that hold under both 자간-on-spaces hypotheses and
+  ±0.8 % glyph width (`ROBUST`); `last_pass` tells when only an unstable fit exists.
+- `layout.table_rows` / `row_cells`: nesting-safe row and cell iteration;
+  `reflow_sublist` moves host paragraphs (inline tables) to the running vertpos.
+
+- **Rule 24 / `layout.fit_spacing`** — per-paragraph 자간 (0, ±1 … −8 %) so lines
+  change only at spaces and the last line has ≥ 3 characters; long words (> 12
+  chars or > 60% of the line) may be cut only when nothing else works.
+- **Rule 25** — spacing hierarchy (section gap > group gap > line), a gap before every
+  「□」 heading, `pageBreak="1"` for a heading stranded at a page end.
+- **`layout.cell_box`** — `hasMargin="0"` cells use the table `inMargin` for width
+  (confirmed: a 10,100-wide cell drew 「1,700,000원×1대」 on one line).
+- **`BREAK_MODE` default back to `'char'`** — Hancom's own re-layout of our file
+  matched char breaking in 33/33 multi-line paragraphs.
+- **audit R24** — word cut at a line end / orphan last line; R22 uses `cell_box`.
 
 ### Form-filling layout: layout engine + audit (from a Hancom PDF audit, 2026-12-18)
 

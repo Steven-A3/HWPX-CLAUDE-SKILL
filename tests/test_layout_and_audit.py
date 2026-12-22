@@ -27,16 +27,17 @@ class TestBreaking(unittest.TestCase):
         self.assertFalse(layout.can_break(t, 3))      # ','
         self.assertTrue(layout.can_break(t, 4))
 
-    def test_word_first(self):
+    def test_char_is_default(self):
+        self.assertEqual(layout.BREAK_MODE, 'char')
         chars = [(c, 1000) for c in '가나다 라마바사']
-        self.assertEqual(layout.breaks(chars, 5000), [0, 4])
+        self.assertEqual(layout.breaks(chars, 5000), [0, 5])   # splits 라|마, like Hancom
 
-    def test_char_mode(self):
+    def test_word_mode(self):
         old = layout.BREAK_MODE
-        layout.BREAK_MODE = 'char'
+        layout.BREAK_MODE = 'word'
         try:
             chars = [(c, 1000) for c in '가나다 라마바사']
-            self.assertEqual(layout.breaks(chars, 5000), [0, 5])   # splits 라|마
+            self.assertEqual(layout.breaks(chars, 5000), [0, 4])
             chars = [(c, 1000) for c in '가나다라마바사']
             self.assertEqual(layout.breaks(chars, 5000), [0, 5])
         finally:
@@ -73,6 +74,38 @@ class TestReflow(unittest.TestCase):
         w100 = book.glyph('가', cp)
         book.char[cp]['ratio'] = 50
         self.assertAlmostEqual(book.glyph('가', cp), w100 / 2, delta=1)
+
+
+class TestFitSpacing(unittest.TestCase):
+    def setUp(self):
+        self.book = layout.FontBook(_header())
+        self.cp = next(cp for cp, c in self.book.char.items() if c['height'] == 1000 and not c['italic'])
+
+    def _para(self, text):
+        return (f'<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">'
+                f'<hp:run charPrIDRef="{self.cp}"><hp:t>{text}</hp:t></hp:run><hp:linesegarray>'
+                '<hp:lineseg textpos="0" vertpos="0" vertsize="1000" textheight="1000" baseline="850" '
+                'spacing="600" horzpos="0" horzsize="9000" flags="393216"/></hp:linesegarray></hp:p>')
+
+    def test_keeps_words_whole(self):
+        p = self._para('판독 학습 영상 수집, 검수대 시제품 재사용')
+        d, n = layout.fit_spacing(p, self.book, 9818)
+        self.assertIsNotNone(d)
+        self.assertNotEqual(d, 0)
+        cp = self.cp
+        self.book.char[cp]['spacing'] += d
+        self.book.char[cp]['spacing_latin'] += d
+        new, _, _ = layout.reflow_paragraph(p, self.book, 9818)
+        t = '판독 학습 영상 수집, 검수대 시제품 재사용'
+        starts = [int(v) for v in re.findall(r'textpos="(\d+)"', new)]
+        self.assertTrue(all(t[e - 1] == ' ' for e in starts[1:]))
+
+    def test_cell_box_uses_table_margin(self):
+        tc = ('<hp:tc name="" header="0" hasMargin="0" protect="0"><hp:subList></hp:subList>'
+              '<hp:cellSz width="10100" height="2000"/><hp:cellMargin left="450" right="450" top="350" bottom="350"/></hp:tc>')
+        head = '<hp:tbl rowCnt="1"><hp:inMargin left="141" right="141" top="141" bottom="141"/>'
+        self.assertEqual(layout.cell_box(tc, head)[0], 9818)
+        self.assertEqual(layout.cell_box(tc.replace('hasMargin="0"', 'hasMargin="1"'), head)[0], 9200)
 
 
 class TestAudit(unittest.TestCase):
